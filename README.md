@@ -23,6 +23,8 @@ any Ollama-compatible gateway) and needs no cloud service.
 
 ## Quick start
 
+Ready-made image: `ghcr.io/airanis/memory:0.1` (amd64, arm64). To build it yourself:
+
 ```bash
 docker build -t airanis-memory .
 docker run -d --name airanis-memory --network host \
