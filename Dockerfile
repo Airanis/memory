@@ -11,5 +11,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py texts.py ./
 COPY texts ./texts
+COPY LICENSE NOTICE ./
 
 CMD ["python", "app.py"]
