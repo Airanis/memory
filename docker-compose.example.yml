@@ -1,0 +1,22 @@
+# Example: Airanis Memory next to a local Ollama.
+services:
+  memory:
+    build: .
+    image: airanis-memory:latest
+    restart: unless-stopped
+    network_mode: host          # reaches Ollama on 127.0.0.1; the API itself stays on 127.0.0.1
+    environment:
+      - BIND_HOST=127.0.0.1
+      - PORT=8750
+      - OLLAMA_URL=http://127.0.0.1:11434
+      - EMBED_MODEL=bge-m3
+      - FILTER_MODEL=gemma4:26b
+    volumes:
+      - ./data/chroma:/data/chroma
+      - ./data/files:/data/files
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8750/health', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
