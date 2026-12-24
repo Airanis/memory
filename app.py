@@ -25,6 +25,7 @@ from typing import Optional
 import chromadb
 import chromadb.config
 import httpx
+import numpy as np                      # installed with chromadb
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -94,9 +95,20 @@ def get_client() -> chromadb.ClientAPI:
     return _client
 
 
+# What ChromaDB takes as a collection name (two dots in a row are refused too).
+_MEMORY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,61}[A-Za-z0-9]")
+
+
+def _check_name(name: str) -> None:
+    """A name ChromaDB would refuse is the caller's mistake (400), not a failure to try again later."""
+    if not _MEMORY_NAME.fullmatch(name) or ".." in name:
+        raise HTTPException(400, "invalid memory name")
+
+
 def get_collection(name: str):
     """Point d'indirection : une seule DB (Chroma) pour l'instant, mais c'est ici qu'un backend
     different par nom de memoire serait branche plus tard."""
+    _check_name(name)
     return get_client().get_or_create_collection(name=name, metadata={"hnsw:space": "cosine"})
 
 
@@ -434,6 +446,7 @@ def clear_memories(confirm: str = ""):
 async def consider(name: str, body: ConsiderRequest):
     if not body.text.strip():
         raise HTTPException(400, "text vide")
+    _check_name(name)                     # the queue would try it again for ever
     job_id = await asyncio.to_thread(_enqueue, name, body)
     return {"queued": True, "job_id": job_id}
 
@@ -479,6 +492,27 @@ def _store(name: str, text: str, *, summary: Optional[str] = None, kind: str = "
     return item_id
 
 
+def _nearest(col, vector: list[float], n: int, where: Optional[dict]):
+    """The n nearest items: ids, texts, cosine distances, metadata."""
+    filtered = {"where": where} if where else {}
+    try:
+        found = col.query(query_embeddings=[vector], n_results=n, include=["documents", "distances", "metadatas"], **filtered)
+        return found["ids"][0], found["documents"][0], found["distances"][0], found["metadatas"][0]
+    except RuntimeError as exc:
+        # The index (hnswlib) gives up when many items were just deleted, a book indexed again for instance: every
+        # item is compared instead, slower and exact.
+        logger.warning("Index search failed, comparing every item: %s", exc)
+    data = col.get(include=["embeddings", "documents", "metadatas"], **filtered)
+    if not data["ids"]:
+        return [], [], [], []
+    vectors, query = np.asarray(data["embeddings"], dtype=np.float32), np.asarray(vector, dtype=np.float32)
+    norms = np.linalg.norm(vectors, axis=1) * np.linalg.norm(query)
+    distances = 1 - (vectors @ query) / np.where(norms == 0, 1, norms)
+    order = np.argsort(distances, kind="stable")[:n]
+    return ([data["ids"][i] for i in order], [data["documents"][i] for i in order], [float(distances[i]) for i in order],
+            [data["metadatas"][i] for i in order])
+
+
 @app.post("/memories/{name}/search")
 def search(name: str, body: SearchRequest):
     col = get_collection(name)
@@ -487,16 +521,7 @@ def search(name: str, body: SearchRequest):
         return {"results": []}
     embed = get_embedder(name)
     candidate_count = min(max(1, body.n), total, SEARCH_MAX_RESULTS)
-    results = col.query(
-        query_embeddings=[embed(body.query)],
-        n_results=candidate_count,
-        include=["documents", "distances", "metadatas"],
-        **({"where": body.where} if body.where else {}),
-    )
-    docs = results["documents"][0]
-    ids = results["ids"][0]
-    distances = results["distances"][0]
-    metas = results["metadatas"][0]
+    ids, docs, distances, metas = _nearest(col, embed(body.query), candidate_count, body.where)
     threshold = body.max_distance if body.max_distance is not None else SEARCH_MAX_DISTANCE
     matches = [{
                 "id": ids[i],

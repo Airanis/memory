@@ -98,6 +98,16 @@ Prompts and code comments are currently in French; translations are welcome.
 - `orjson` 3.13.0, installed with ChromaDB, also has published vulnerabilities without a fix (CVE-2026-120506,
   critical; CVE-2026-111182, CVE-2026-111186, CVE-2026-111189). Rebuild the image when fixed versions come out.
 
+## Development
+
+```sh
+pip install -r requirements.txt pytest
+python -m pytest
+```
+
+The tests run the real service (ChromaDB, queue, files) in a temporary folder, with a small stand-in for Ollama: no
+model needed.
+
 ## Disclaimer
 
 Airanis is free software made by an individual, provided "as is", without warranty of any kind, as its
