@@ -411,7 +411,7 @@ def deplacer(body: MoveRequest):
 def health():
     with _queue_lock, _queue_connection() as db:
         queued = db.execute("SELECT COUNT(*) FROM memory_jobs WHERE status != 'done'").fetchone()[0]
-    return {"ok": True, "queued": queued, "filter_model": FILTER_MODEL}
+    return {"ok": True, "queued": queued, "filter_model": FILTER_MODEL, "version": os.getenv("AIRANIS_VERSION", "")}
 
 
 @app.get("/memories")

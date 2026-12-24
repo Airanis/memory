@@ -13,4 +13,7 @@ COPY app.py texts.py ./
 COPY texts ./texts
 COPY LICENSE NOTICE ./
 
+# The version of a published image (its tag), said by /health; empty when built from source.
+ARG AIRANIS_VERSION=""
+ENV AIRANIS_VERSION=$AIRANIS_VERSION
 CMD ["python", "app.py"]
