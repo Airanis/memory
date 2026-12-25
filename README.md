@@ -26,8 +26,10 @@ any Ollama-compatible gateway) and needs no cloud service.
 Ready-made image: `ghcr.io/airanis/memory:0.2` (amd64, arm64). To build it yourself:
 
 ```bash
+export AIRANIS_MEMORY_TOKEN=$(openssl rand -hex 32)   # keep it: the gateway and the harness need the same
 docker build -t airanis-memory .
 docker run -d --name airanis-memory --network host \
+  -e AIRANIS_MEMORY_TOKEN \
   -e OLLAMA_URL=http://127.0.0.1:11434 \
   -v /srv/airanis/memory/chroma:/data/chroma \
   -v /srv/airanis/memory/files:/data/files \
@@ -42,7 +44,9 @@ Pull the models first: `ollama pull bge-m3` (embeddings) and the model set in `F
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BIND_HOST` | `127.0.0.1` | Listen address. Keep it local, or put it behind an authenticating proxy: the API has no authentication of its own. |
+| `AIRANIS_MEMORY_TOKEN` | | **Required**, 24 characters at least: the service does not start without it. Every request but `/health` must carry `Authorization: Bearer <token>`. |
+| `BIND_HOST` | `127.0.0.1` | Listen address. The service refuses to start on anything but this machine's own address, unless the next variable allows it. |
+| `AIRANIS_MEMORY_ALLOW_REMOTE` | | `1` to listen on another address (`0.0.0.0` in a container with its own network, for instance). The token travels in clear: private network only. |
 | `PORT` | `8750` | Listen port. |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama, or an Ollama-compatible gateway. |
 | `EMBED_MODEL` | `bge-m3` | Embedding model. Changing it requires re-embedding existing memories. |
@@ -67,7 +71,7 @@ The triage prompt, the default keeping criteria, the exclusions block and the op
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | Liveness. |
+| GET | `/health` | Liveness (the only path without the token). |
 | GET | `/memories` | List memories. |
 | POST | `/memories/{name}/consider` | Let the model decide whether to remember a message (asynchronous, returns a job). |
 | GET | `/memories/{name}/jobs/{job_id}` | Status of a `/consider` decision. |
@@ -89,8 +93,12 @@ Prompts and code comments are currently in French; translations are welcome.
 
 ## Security
 
-- **Never expose this service.** The API has no authentication: whoever reaches it reads and erases every memory. It
-  listens on `127.0.0.1` by default; keep it so, and let only the gateway and the harness reach it.
+- **Never expose this service.** Whoever holds its token reads and erases every memory: the token belongs to the gateway
+  and the harness only, which decide who may read what. The service listens on `127.0.0.1` and refuses any other address
+  without `AIRANIS_MEMORY_ALLOW_REMOTE=1`.
+- **Coming from 0.2 or earlier**: put one `AIRANIS_MEMORY_TOKEN` in the environment of the memory, the gateway and the
+  harness, and `token_env = "AIRANIS_MEMORY_TOKEN"` in the gateway's `[routes.memory]`. Update the harness first or at the
+  same time: an older one does not send the token.
 - **Never run or expose a ChromaDB server.** Airanis Memory uses ChromaDB as an embedded library
   (`PersistentClient`): no ChromaDB port is opened, and none is needed. The version used (0.6.3) has published
   vulnerabilities without a fix: CVE-2026-45833 (critical, code injection), CVE-2026-45830 and CVE-2026-45831 (high,

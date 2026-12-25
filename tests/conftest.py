@@ -71,12 +71,16 @@ def ollama():
     fake.server.server_close()
 
 
+TOKEN = "test-token-of-the-memory-service"
+
+
 @pytest.fixture
 def service(tmp_path, monkeypatch, ollama):
     """The module app.py, read again with this test's settings."""
     for name in ("AIRANIS_LANG", "AIRANIS_TEXTS_DIRS", "MEMORY_RESTRICTED_EXEMPT", "EMBED_MODEL", "FILTER_MODEL",
                  "SEARCH_MAX_RESULTS", "SEARCH_MAX_DISTANCE", "QUEUE_PATH", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AIRANIS_MEMORY_TOKEN", TOKEN)
     monkeypatch.setenv("OLLAMA_URL", ollama.url)
     monkeypatch.setenv("CHROMA_PATH", str(tmp_path / "chroma"))
     monkeypatch.setenv("FILES_PATH", str(tmp_path / "files"))
@@ -88,7 +92,7 @@ def service(tmp_path, monkeypatch, ollama):
 
 @pytest.fixture
 def api(service):
-    with TestClient(service.app) as client:
+    with TestClient(service.app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
         yield client
 
 

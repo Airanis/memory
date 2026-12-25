@@ -8,6 +8,8 @@ services:
     environment:
       - BIND_HOST=127.0.0.1
       - PORT=8750
+      # Required: the same value for the gateway and the harness (openssl rand -hex 32, in .env).
+      - AIRANIS_MEMORY_TOKEN=${AIRANIS_MEMORY_TOKEN:?set a long random token, shared with the gateway and the harness}
       - OLLAMA_URL=http://127.0.0.1:11434
       - EMBED_MODEL=bge-m3
       - FILTER_MODEL=gemma4:26b

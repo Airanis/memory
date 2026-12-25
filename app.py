@@ -9,6 +9,8 @@ par mémoire (autre modèle d'embedding, autre store) sans changer l'API HTTP.
 import asyncio
 import base64
 import binascii
+import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -26,8 +28,8 @@ import chromadb
 import chromadb.config
 import httpx
 import numpy as np                      # installed with chromadb
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from texts import T
@@ -60,6 +62,32 @@ DEFAULT_CRITERIA = T("criteria")
 # Memories whose name contains one of these fragments are exempt from the "restricted" rule of the texts file.
 RESTRICTED_EXEMPT = [x.strip().lower() for x in os.getenv("MEMORY_RESTRICTED_EXEMPT", "").split(",") if x.strip()]
 
+# The service's own lock: whoever reaches it could otherwise read and erase every memory. Shared with the gateway and
+# the harness, the only ones meant to call it.
+TOKEN = os.getenv("AIRANIS_MEMORY_TOKEN", "").strip()
+MIN_TOKEN = 24
+
+
+def token_problem(token: str) -> str:
+    """Why the service must not start with this token; empty when it may."""
+    if len(token) < MIN_TOKEN:
+        return (f"AIRANIS_MEMORY_TOKEN is missing or shorter than {MIN_TOKEN} characters: set it to a long random value, "
+                "shared with the gateway and the harness, e.g. openssl rand -hex 32")
+    return ""
+
+
+def host_problem(host: str, allow_remote: bool) -> str:
+    """Why the service must not listen on this address; empty when it may."""
+    try:
+        local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:                       # a name, or empty (every address)
+        local = False
+    if local or allow_remote:
+        return ""
+    return (f"BIND_HOST={host!r} is not this machine only: keep 127.0.0.1, or set AIRANIS_MEMORY_ALLOW_REMOTE=1 if other "
+            "machines or containers must reach the memory (the token then travels in clear: private network only)")
+
+
 _client: Optional[chromadb.ClientAPI] = None
 _queue_lock = threading.Lock()
 _queue_wakeup: Optional[asyncio.Event] = None
@@ -69,6 +97,8 @@ _worker_task: Optional[asyncio.Task] = None
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global _queue_wakeup, _worker_task
+    if problem := token_problem(TOKEN):      # also when started by uvicorn itself
+        raise RuntimeError(problem)
     _init_queue()
     _queue_wakeup = asyncio.Event()
     _worker_task = asyncio.create_task(_queue_worker(), name="memory-queue-worker")
@@ -82,6 +112,16 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="memory-service", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_token(request: Request, call_next):
+    """Everything but /health needs the token, the documentation pages too."""
+    if request.url.path != "/health":
+        scheme, _, given = request.headers.get("authorization", "").partition(" ")
+        if not TOKEN or scheme.lower() != "bearer" or not hmac.compare_digest(given.strip().encode(), TOKEN.encode()):
+            return JSONResponse({"detail": "service token required"}, 401, headers={"WWW-Authenticate": "Bearer"})
+    return await call_next(request)
 
 
 def get_client() -> chromadb.ClientAPI:
@@ -817,4 +857,8 @@ def document_file(name: str, item_id: str):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host=os.getenv("BIND_HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8750")))
+    bind = os.getenv("BIND_HOST", "127.0.0.1").strip()
+    remote = os.getenv("AIRANIS_MEMORY_ALLOW_REMOTE", "").strip().lower() in ("1", "true", "yes")
+    if problem := token_problem(TOKEN) or host_problem(bind, remote):
+        raise SystemExit(f"airanis-memory: {problem}")
+    uvicorn.run(app, host=bind, port=int(os.getenv("PORT", "8750")))

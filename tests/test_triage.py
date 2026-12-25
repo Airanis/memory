@@ -68,7 +68,7 @@ def test_what_was_being_judged_when_the_service_stopped_is_taken_up_again(servic
     service._init_queue()
     job = service._enqueue("mem", service.ConsiderRequest(text="before the restart"))
     assert service._claim_job()["id"] == job and service._claim_job() is None
-    with TestClient(service.app) as api:
+    with TestClient(service.app, headers={"Authorization": f"Bearer {service.TOKEN}"}) as api:
         for _ in range(200):
             if api.get(f"/memories/mem/jobs/{job}").json()["status"] == "done":
                 break
