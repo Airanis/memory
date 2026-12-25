@@ -1,0 +1,8 @@
+# Known vulnerabilities accepted by the audit: identifier, then why. To be removed once a fixed version exists.
+PYSEC-2026-3813 chromadb, its HTTP server only: the memory uses Chroma inside its own process, without that server. No fixed version.
+PYSEC-2026-3814 chromadb, its HTTP server only: the memory uses Chroma inside its own process, without that server. No fixed version.
+PYSEC-2026-3815 chromadb, its HTTP server only: the memory uses Chroma inside its own process, without that server. No fixed version.
+PYSEC-2026-4403 orjson, used by chromadb's HTTP client and server only: neither runs here. No fixed version.
+PYSEC-2026-4404 orjson, used by chromadb's HTTP client and server only: neither runs here. No fixed version.
+PYSEC-2026-4405 orjson, used by chromadb's HTTP client and server only: neither runs here. No fixed version.
+PYSEC-2026-4406 orjson, used by chromadb's HTTP client and server only: neither runs here. No fixed version.

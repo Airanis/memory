@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
+  schedule:
+    - cron: "23 4 * * 1"      # every Monday: vulnerabilities found since; publishes nothing
 permissions:
   contents: read
 jobs:
@@ -19,10 +21,38 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt pytest
+      - run: pip install --require-hashes -r requirements.lock && pip install pytest==9.2.0
       - run: python -m pytest -q tests
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1 uv==0.14.0
+      - name: Known vulnerabilities (accepted ones, with the reason, in .audit-ignore)
+        run: |
+          for lock in requirements.lock; do
+            pip-audit --require-hashes --disable-pip -r $lock $(sed -nE 's/^((CVE|GHSA|PYSEC)[^ ]+).*/--ignore-vuln \1/p' .audit-ignore)
+          done
+      - name: The lock file follows requirements.txt
+        run: |
+          grep == requirements.lock > /tmp/before
+          tools/lock.sh
+          grep == requirements.lock | diff /tmp/before - || { echo "run tools/lock.sh"; exit 1; }
+      - name: Secrets, in every commit
+        run: |
+          curl -fsSLo /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c
+          tar xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git . --redact --no-banner
   image:
-    needs: test
+    needs: [test, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -50,6 +80,12 @@ jobs:
             echo
           done
           test "$(docker exec smoke id -u)" = 10001          # never root
+      - name: Known vulnerabilities of the image (serious and already fixed somewhere)
+        run: |
+          curl -fsSLo /tmp/grype.tar.gz https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz
+          echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  /tmp/grype.tar.gz" | sha256sum -c
+          tar xzf /tmp/grype.tar.gz -C /tmp grype
+          /tmp/grype docker:airanis-memory:test --only-fixed --fail-on high
       - name: Version
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -71,6 +107,7 @@ jobs:
         with:
           context: .
           push: true
+          sbom: generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           build-args: AIRANIS_VERSION=${{ steps.meta.outputs.version }}
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
