@@ -3,4 +3,6 @@ starlette>=1.11.2,<2
 uvicorn[standard]==0.58.0
 httpx==0.28.1
 chromadb==0.6.3
+# Brought by chromadb; later versions carry Microsoft telemetry.
+onnxruntime<=1.28.0
 pydantic==2.10.4

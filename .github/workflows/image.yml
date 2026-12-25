@@ -44,11 +44,12 @@ jobs:
           tags: airanis-memory:test
       - name: Start it
         run: |
-          docker run -d --name smoke --network host airanis-memory:test
+          docker run -d --name smoke --network host -e AIRANIS_MEMORY_TOKEN=smoke-smoke-smoke-smoke-smoke airanis-memory:test
           for url in 8750/health 8750/memories; do
-            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$url" || { docker logs smoke; exit 1; }
+            curl -fsS -H "Authorization: Bearer smoke-smoke-smoke-smoke-smoke" --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$url" || { docker logs smoke; exit 1; }
             echo
           done
+          test "$(docker exec smoke id -u)" = 10001          # never root
       - name: Version
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0

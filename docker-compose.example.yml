@@ -13,7 +13,7 @@ services:
       - OLLAMA_URL=http://127.0.0.1:11434
       - EMBED_MODEL=bge-m3
       - FILTER_MODEL=gemma4:26b
-    volumes:
+    volumes:   # first: mkdir -p data/chroma data/files && sudo chown -R 10001:10001 data
       - ./data/chroma:/data/chroma
       - ./data/files:/data/files
     healthcheck:

@@ -28,6 +28,8 @@ Ready-made image: `ghcr.io/airanis/memory:0.2` (amd64, arm64). To build it yours
 ```bash
 export AIRANIS_MEMORY_TOKEN=$(openssl rand -hex 32)   # keep it: the gateway and the harness need the same
 docker build -t airanis-memory .
+sudo mkdir -p /srv/airanis/memory/chroma /srv/airanis/memory/files
+sudo chown -R 10001:10001 /srv/airanis/memory         # the container runs without root, as user 10001
 docker run -d --name airanis-memory --network host \
   -e AIRANIS_MEMORY_TOKEN \
   -e OLLAMA_URL=http://127.0.0.1:11434 \
@@ -36,6 +38,8 @@ docker run -d --name airanis-memory --network host \
   airanis-memory
 curl http://127.0.0.1:8750/health
 ```
+
+Coming from an image that ran as root (0.2 and before)? Run the `chown` once, the service stopped.
 
 Pull the models first: `ollama pull bge-m3` (embeddings) and the model set in `FILTER_MODEL` (triage). See
 [`docker-compose.example.yml`](docker-compose.example.yml) for a compose setup.
