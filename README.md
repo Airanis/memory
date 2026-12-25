@@ -23,7 +23,7 @@ any Ollama-compatible gateway) and needs no cloud service.
 
 ## Quick start
 
-Ready-made image: `ghcr.io/airanis/memory:0.2` (amd64, arm64). To build it yourself:
+Ready-made image: `ghcr.io/airanis/memory:0.3` (amd64, arm64). To build it yourself:
 
 ```bash
 export AIRANIS_MEMORY_TOKEN=$(openssl rand -hex 32)   # keep it: the gateway and the harness need the same
@@ -119,6 +119,10 @@ python -m pytest
 
 The tests run the real service (ChromaDB, queue, files) in a temporary folder, with a small stand-in for Ollama: no
 model needed.
+
+## Changelog
+
+The changes of all the services: [CHANGELOG.md](https://github.com/Airanis/harness/blob/main/CHANGELOG.md) in harness.
 
 ## Disclaimer
 
