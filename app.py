@@ -730,6 +730,61 @@ def list_items(name: str, limit: int = 200, offset: int = 0, kinds: str = ""):
     return {"items": items}
 
 
+@app.get("/memories/{name}/backup")
+def backup(name: str, limit: int = 500, offset: int = 0):
+    """Une page de la mémoire telle quelle (textes et métadonnées, sans les vecteurs : /restore les recalcule), pour la
+    sauvegarde d'un compte. Les règles d'oubli viennent avec la première page ; le fichier d'un document, par /items/{id}/file."""
+    limit, offset = max(1, min(limit, 1000)), max(0, offset)
+    page = get_collection(name).get(limit=limit, offset=offset, include=["documents", "metadatas"])
+    items = [{"id": i, "text": d or "", "meta": m or {}} for i, d, m in zip(page["ids"], page["documents"], page["metadatas"])]
+    return {"items": items, "exclusions": [e["rule"] for e in _exclusions(name)] if offset == 0 else [],
+            "next": offset + limit if len(items) == limit else None}
+
+
+class RestoreItem(BaseModel):
+    id: str
+    text: str
+    meta: dict = {}
+    file_base64: str = ""
+
+
+class RestoreRequest(BaseModel):
+    items: list[RestoreItem] = []
+    exclusions: list[str] = []
+
+
+@app.post("/memories/{name}/restore")
+def restore(name: str, body: RestoreRequest):
+    """Remet ce qui manque d'une sauvegarde ; un souvenir encore là, peut-être corrigé depuis, n'est pas touché."""
+    if len(body.items) > 1000:
+        raise HTTPException(413, "1000 souvenirs au plus par envoi")
+    col = get_collection(name)
+    wanted = {i.id: i for i in body.items if _SAFE_NAME.match(i.id) or re.fullmatch(r"[\w.:#/-]{1,200}", i.id)}
+    here = set(col.get(ids=list(wanted), include=[])["ids"]) if wanted else set()
+    missing = [i for k, i in wanted.items() if k not in here and i.text.strip()]
+    for k in range(0, len(missing), BULK_LOT):
+        lot = missing[k:k + BULK_LOT]
+        resp = httpx.post(f"{OLLAMA_URL}/api/embed", json={"model": EMBED_MODEL, "input": [i.text for i in lot]}, timeout=300.0)
+        resp.raise_for_status()
+        for i in lot:
+            ext = DOCUMENT_TYPES.get(str(i.meta.get("file_mime", "")))
+            if i.file_base64 and ext and re.fullmatch(r"[0-9a-f-]{36}", i.id):
+                try:
+                    data = base64.b64decode(i.file_base64, validate=True)
+                except (binascii.Error, ValueError):
+                    raise HTTPException(400, "file_base64 invalide")
+                if len(data) <= MAX_DOCUMENT_BYTES:
+                    _document_dir(name).mkdir(parents=True, exist_ok=True)
+                    (_document_dir(name) / f"{i.id}{ext}").write_bytes(data)
+        metas = [{str(k)[:80]: v for k, v in i.meta.items() if isinstance(v, (str, int, float, bool))} or {"kind": "legacy"} for i in lot]
+        col.upsert(ids=[i.id for i in lot], embeddings=resp.json()["embeddings"], documents=[i.text for i in lot], metadatas=metas)
+    known = {e["rule"] for e in _exclusions(name)}
+    for rule in body.exclusions[:500]:
+        if rule.strip() and rule.strip()[:500] not in known:
+            add_exclusion(name, ExclusionRequest(rule=rule))
+    return {"restored": len(missing), "already": len(here)}
+
+
 @app.delete("/memories/{name}/items/{item_id}")
 def delete_item(name: str, item_id: str):
     get_collection(name).delete(ids=[item_id])

@@ -117,3 +117,21 @@ def test_comparing_every_item_gives_the_same_answer_as_the_index(api, service):
         exact = service._nearest(Broken(), query, 3, where)
         assert exact[0] == index[0] and exact[1] == index[1] and exact[3] == index[3]
         assert all(abs(a - b) < 1e-5 for a, b in zip(exact[2], index[2]))
+
+
+def test_backup_and_restore(api, service):
+    kept = api.post("/memories/u1_chat/store", json={"text": "likes tea", "meta": {"project": "p"}}).json()["id"]
+    lost = api.post("/memories/u1_chat/store", json={"text": "lives in Nantes"}).json()["id"]
+    api.post("/memories/u1_chat/exclusions", json={"rule": "never my health"})
+    page = api.get("/memories/u1_chat/backup").json()
+    assert {i["id"] for i in page["items"]} == {kept, lost} and page["exclusions"] == ["never my health"] and page["next"] is None
+    assert api.get("/memories/u1_chat/backup?limit=1").json()["next"] == 1
+    api.put(f"/memories/u1_chat/items/{kept}", json={"text": "likes coffee now"})
+    api.delete(f"/memories/u1_chat/items/{lost}")
+    body = {"items": page["items"], "exclusions": page["exclusions"]}
+    assert api.post("/memories/u1_chat/restore", json=body).json() == {"restored": 1, "already": 1}
+    texts = {i["id"]: i for i in api.get("/memories/u1_chat/items").json()["items"]}
+    assert texts[kept]["text"] == "likes coffee now" and texts[lost]["text"] == "lives in Nantes"
+    assert len(api.get("/memories/u1_chat/exclusions").json()["exclusions"]) == 1
+    assert api.post("/memories/u2_chat/restore", json=body).json()["restored"] == 2          # another account
+    assert api.get("/memories/u2_chat/items").json()["items"][0]["text"]
